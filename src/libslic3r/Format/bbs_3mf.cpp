@@ -1123,6 +1123,11 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         // attributes that reference into the group.
         std::map<int, std::vector<std::string>> m_group_id_to_color;
 
+        // Per-volume color carrier built from triangle_colors after volume
+        // assembly. Keyed by ModelVolume id; consumed by the GUI to drive the
+        // color-mapping dialog for non-BBS 3MF imports.
+        std::unordered_map<int, VolumeColorInfo> m_volume_color_data;
+
     public:
         _BBS_3MF_Importer();
         ~_BBS_3MF_Importer();
@@ -1138,6 +1143,9 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         // Indexed colors parsed from the 3MF Materials Extension (m:colorgroup
         // / m:color). Keyed by group id; the vector position matches pindex.
         const std::map<int, std::vector<std::string>>& get_color_group_map() const { return m_group_id_to_color; }
+
+        // Per-volume color data. Empty for BBS-saved 3MFs.
+        const std::unordered_map<int, VolumeColorInfo>& get_volume_color_data() const { return m_volume_color_data; }
 
     private:
         void _destroy_xml_parser();
@@ -4970,6 +4978,17 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 volume->source.transform = Slic3r::Geometry::Transformation(volume_matrix_to_object);
 
             volume->calculate_convex_hull();
+
+            // 3MF Materials Extension: stash this volume's per-triangle color
+            // bindings. Only populated for non-BBS files where every triangle
+            // produced a TriangleColor entry (see _handle_start_triangle).
+            if (!m_is_bbl_3mf && sub_object->geometry.triangle_colors.size() == triangles_count) {
+                VolumeColorInfo vol_color_info;
+                vol_color_info.pid = sub_object->pid;
+                vol_color_info.pindex = sub_object->pindex;
+                vol_color_info.triangle_colors = sub_object->geometry.triangle_colors;
+                m_volume_color_data[volume->id().id] = std::move(vol_color_info);
+            }
 
             //set transform from 3mf
             Slic3r::Geometry::Transformation comp_transformatino(sub_comp.transform);
