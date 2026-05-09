@@ -5942,6 +5942,11 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
                     std::vector<Preset *>     project_presets;
                     // BBS: backup & restore
                     q->skip_thumbnail_invalid = true;
+                    // 3MF Materials Extension outputs (m:colorgroup / m:color),
+                    // populated for non-BBS 3MFs. Used after read_from_archive
+                    // to drive the color->filament mapping dialog.
+                    std::map<int, std::vector<std::string>> color_group_map;
+                    VolumeColorInfoMap volume_color_data;
                     model = Slic3r::Model::read_from_archive(path.string(), &config_loaded, &config_substitutions, en_3mf_file_type, strategy, &plate_data, &project_presets,
                                                              &file_version,
                                                              [this, &dlg, real_filename, &progress_percent, &file_percent, stage_percent, INPUT_FILES_RATIO, total_files, i,
@@ -5955,7 +5960,23 @@ std::vector<size_t> Plater::priv::load_files(const std::vector<fs::path>& input_
                                                                  cancel        = !cont;
                                                                  if (cancel)
                                                                      is_user_cancel = cancel;
-                                                             });
+                                                             },
+                                                             nullptr, &color_group_map, &volume_color_data);
+
+                    // For non-BBS 3MFs (Fusion 360, Blender, etc.) that carry
+                    // m:colorgroup data, open the color->filament mapping
+                    // dialog. The dialog writes mmu_segmentation_facets via
+                    // Model::obj_import_face_color_deal on OK.
+                    if (load_model && !color_group_map.empty() && !volume_color_data.empty() &&
+                        en_3mf_file_type != En3mfType::From_BBS && en_3mf_file_type != En3mfType::From_Orca) {
+                        ObjDialogInOut color_in_out;
+                        if (extract_colors_to_obj_dialog(&model, color_group_map, volume_color_data, color_in_out)) {
+                            const std::vector<std::string> extruder_colours = wxGetApp().plater()->get_extruder_colors_from_plater_config();
+                            ObjColorDialog color_dlg(nullptr, color_in_out, extruder_colours);
+                            if (color_dlg.ShowModal() != wxID_OK)
+                                color_in_out.filament_ids.clear();
+                        }
+                    }
                           BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ":" << __LINE__
                                       << boost::format(", plate_data.size %1%, project_preset.size %2%, is_bbs_or_orca_3mf %3%, file_version %4% \n") % plate_data.size() %
                                           project_presets.size() % (en_3mf_file_type == En3mfType::From_BBS || en_3mf_file_type == En3mfType::From_Orca) % file_version.to_string();
