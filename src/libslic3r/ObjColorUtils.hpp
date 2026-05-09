@@ -1,9 +1,12 @@
 #pragma once
 #include <iostream>
 #include <ctime>
+#include <map>
+#include <unordered_map>
 
 #include "opencv2/opencv.hpp"
 #include "libslic3r/Color.hpp"
+#include "libslic3r/Format/OBJ.hpp"
 class QuantKMeans
 {
 public:
@@ -266,3 +269,20 @@ bool obj_color_deal_algo(std::vector<Slic3r::RGBA> &input_colors,
                          std::vector<int>&            cluster_labels_from_algo,
                          char &                     cluster_number,
                          int                        max_cluster);
+
+// Convert per-face color bindings parsed from a standard 3MF
+// (m:colorgroup / m:color) into the per-face RGBA list that
+// ObjColorDialog already consumes for the OBJ-import flow.
+//
+// Reuses the existing OBJ dialog so users get the same color->filament
+// mapping UI for 3MFs as for OBJs. The dialog's single-object /
+// single-volume invariant is honored by only filling `out` for the
+// first volume of the first object; multi-volume 3MFs fall back to
+// returning false (caller skips the dialog).
+//
+// Returns true when out was populated and is suitable for the dialog.
+bool extract_colors_to_obj_dialog(
+    Slic3r::Model* model,
+    const std::map<int, std::vector<std::string>>& color_group_map,
+    const std::unordered_map<int, Slic3r::VolumeColorInfo>& volume_color_data,
+    Slic3r::ObjDialogInOut& out);
