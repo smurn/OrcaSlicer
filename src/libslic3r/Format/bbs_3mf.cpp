@@ -288,6 +288,8 @@ static constexpr const char* HIT_NORMAL_ATTR      = "hit_normal";
 // BBS: encrypt
 static constexpr const char* RELATIONSHIP_TAG = "Relationship";
 static constexpr const char* PID_ATTR = "pid";
+// 3MF Materials Extension (m:colorgroup / m:color) attributes:
+static constexpr const char* PINDEX_ATTR = "pindex";
 static constexpr const char* PUUID_ATTR = "p:UUID";
 static constexpr const char* PUUID_LOWER_ATTR = "p:uuid";
 static constexpr const char* PPATH_ATTR = "p:path";
@@ -501,6 +503,11 @@ int bbs_get_attribute_value_int(const char** attributes, unsigned int attributes
     if (const char *text = bbs_get_attribute_value_charptr(attributes, attributes_size, attribute_key); text != nullptr)
         boost::spirit::qi::parse(text, text + strlen(text), boost::spirit::qi::int_, value);
     return value;
+}
+
+bool bbs_has_attribute_value_int(const char** attributes, unsigned int attributes_size, const char* attribute_key)
+{
+    return bbs_get_attribute_value_charptr(attributes, attributes_size, attribute_key) != nullptr;
 }
 
 bool bbs_get_attribute_value_bool(const char** attributes, unsigned int attributes_size, const char* attribute_key)
@@ -781,6 +788,8 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 //BBS: sub object id
                 uuid.clear();
                 name.clear();
+                pid = -1;
+                pindex = -1;
             }
         };
 
@@ -3503,6 +3512,8 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 m_curr_object->uuid = bbs_get_attribute_value_string(attributes, num_attributes, PUUID_LOWER_ATTR);
             }
             m_curr_object->pid = bbs_get_attribute_value_int(attributes, num_attributes, PID_ATTR);
+            if (bbs_has_attribute_value_int(attributes, num_attributes, PINDEX_ATTR))
+                m_curr_object->pindex = bbs_get_attribute_value_int(attributes, num_attributes, PINDEX_ATTR);
         }
 
         return true;
@@ -5234,6 +5245,8 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 current_object->uuid = bbs_get_attribute_value_string(attributes, num_attributes, PUUID_LOWER_ATTR);
             }
             current_object->pid = bbs_get_attribute_value_int(attributes, num_attributes, PID_ATTR);
+            if (bbs_has_attribute_value_int(attributes, num_attributes, PINDEX_ATTR))
+                current_object->pindex = bbs_get_attribute_value_int(attributes, num_attributes, PINDEX_ATTR);
         }
 
         return true;
