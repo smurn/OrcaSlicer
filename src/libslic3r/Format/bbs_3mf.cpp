@@ -725,6 +725,9 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             std::vector<std::string> fuzzy_skin;
             // BBS
             std::vector<std::string> face_properties;
+            // Per-triangle color bindings parsed from the 3MF Materials Extension
+            // (m:colorgroup / m:color). Populated only for non-BBS 3MFs.
+            std::vector<TriangleColor> triangle_colors;
 
             bool empty() { return vertices.empty() || triangles.empty(); }
 
@@ -743,6 +746,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                 custom_seam.clear();
                 mmu_segmentation.clear();
                 fuzzy_skin.clear();
+                triangle_colors.clear();
             }
         };
 
@@ -761,6 +765,9 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             std::string name;
             std::string uuid;
             int         pid{-1};
+            // Default color index within the color group identified by pid,
+            // parsed from the 3MF Materials Extension `pindex` attribute.
+            int         pindex{-1};
             //bool is_model_object;
 
             CurrentObject() { reset(); }

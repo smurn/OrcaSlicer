@@ -4,7 +4,9 @@
 #include "../GCode/ThumbnailData.hpp"
 #include "libslic3r/ProjectTask.hpp"
 #include "libslic3r/GCode/GCodeProcessor.hpp"
+#include "libslic3r/Format/OBJ.hpp"
 #include <functional>
+#include <unordered_map>
 
 namespace Slic3r {
 class Model;
@@ -220,6 +222,10 @@ typedef std::function<void(int import_stage, int current, int total, bool& cance
 typedef std::vector<PlateData*> PlateDataPtrs;
 
 typedef std::map<int, PlateData*> PlateDataMaps;
+
+// Per-volume color data parsed from the 3MF Materials Extension.
+// Key is volume id; populated by the 3MF importer for non-BBS files.
+typedef std::unordered_map<int, VolumeColorInfo> VolumeColorInfoMap;
 
 struct StoreParams
 {

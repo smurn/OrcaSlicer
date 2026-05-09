@@ -7,6 +7,23 @@ namespace Slic3r {
 class TriangleMesh;
 class Model;
 class ModelObject;
+
+// Per-triangle color binding parsed from the 3MF Materials Extension
+// (m:colorgroup / m:color). pid identifies the color group, indices[0..2] are
+// the per-vertex color indices into that group (from p1/p2/p3 attributes).
+struct TriangleColor {
+    int pid{ -1 };
+    int indices[3]{ -1, -1, -1 };
+};
+
+// Per-volume color carrier handed from bbs_3mf parser to the GUI for resolving
+// imported colors against loaded filaments.
+struct VolumeColorInfo {
+    int pid{ -1 };
+    int pindex{ -1 };
+    std::vector<TriangleColor> triangle_colors;
+};
+
 // Load an OBJ file into a provided model.
 struct ObjInfo {
     std::vector<RGBA> vertex_colors;
