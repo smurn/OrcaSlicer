@@ -905,7 +905,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             std::string obj_curr_characters;
             float object_unit_factor;
             int object_current_color_group{-1};
-            std::map<int, std::string> object_group_id_to_color;
+            std::map<int, std::vector<std::string>> object_group_id_to_color;
             bool is_bbl_3mf { false };
 
             ObjectImporter(_BBS_3MF_Importer *importer, std::string file_path, std::string obj_path)
@@ -1105,7 +1105,11 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         CurrentInstance m_curr_instance;
 
         int m_current_color_group{-1};
-        std::map<int, std::string> m_group_id_to_color;
+        // Maps colorgroup id -> ordered list of indexed colors (RGBA hex strings).
+        // Each <m:color> child of <m:colorgroup> is appended in document order, so
+        // the index in this vector matches the `pindex` / `p1` / `p2` / `p3`
+        // attributes that reference into the group.
+        std::map<int, std::vector<std::string>> m_group_id_to_color;
 
     public:
         _BBS_3MF_Importer();
@@ -1118,6 +1122,10 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         bool get_thumbnail(const std::string &filename, std::string &data);
         bool load_gcode_3mf_from_stream(std::istream & data, Model& model, PlateDataPtrs& plate_data_list, DynamicPrintConfig& config, Semver& file_version);
         unsigned int version() const { return m_version; }
+
+        // Indexed colors parsed from the 3MF Materials Extension (m:colorgroup
+        // / m:color). Keyed by group id; the vector position matches pindex.
+        const std::map<int, std::vector<std::string>>& get_color_group_map() const { return m_group_id_to_color; }
 
     private:
         void _destroy_xml_parser();
@@ -1993,10 +2001,17 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         std::map<std::string, int> color_to_extruder_id_map;
         int extruder_id = 0;
         for (auto group_iter = m_group_id_to_color.begin(); group_iter != m_group_id_to_color.end(); ++group_iter) {
-            auto color_iter = color_to_extruder_id_map.find(group_iter->second);
+            if (group_iter->second.empty())
+                continue;
+            // Preserve the pre-multi-color behavior: each group resolves to a
+            // single representative color (the last <m:color> child in document
+            // order). Per-(pid, pindex) extruder assignment lands in a later
+            // commit.
+            const std::string& representative = group_iter->second.back();
+            auto color_iter = color_to_extruder_id_map.find(representative);
             if (color_iter == color_to_extruder_id_map.end()) {
                 ++extruder_id;
-                color_to_extruder_id_map[group_iter->second] = extruder_id;
+                color_to_extruder_id_map[representative] = extruder_id;
                 color_group_id_to_extruder_id_map[group_iter->first] = extruder_id;
             } else {
                 color_group_id_to_extruder_id_map[group_iter->first] = color_iter->second;
@@ -3617,7 +3632,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
     bool _BBS_3MF_Importer::_handle_start_color(const char **attributes, unsigned int num_attributes)
     {
         std::string color = bbs_get_attribute_value_string(attributes, num_attributes, COLOR_ATTR);
-        m_group_id_to_color[m_current_color_group] = color;
+        m_group_id_to_color[m_current_color_group].push_back(std::move(color));
         return true;
     }
 
@@ -5302,7 +5317,7 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
     bool _BBS_3MF_Importer::ObjectImporter::_handle_object_start_color(const char **attributes, unsigned int num_attributes)
     {
         std::string color = bbs_get_attribute_value_string(attributes, num_attributes, COLOR_ATTR);
-        object_group_id_to_color[object_current_color_group] = color;
+        object_group_id_to_color[object_current_color_group].push_back(std::move(color));
         return true;
     }
 
