@@ -27,6 +27,7 @@ public:
     void send_new_filament_to_ui();
     void cancel_paint_color();
     void update_filament_ids();
+    Slic3r::ObjDialogInOut::FormatType get_input_type() const { return m_obj_in_out.input_type; }
     struct ButtonState
     {
         ComboBox*   bitmap_combox{nullptr};

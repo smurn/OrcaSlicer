@@ -47,6 +47,13 @@ struct ObjDialogInOut
     bool                       deal_vertex_color;
     Model *                    model{nullptr};
     std::string lost_material_name{""};
+    // Distinguishes the OBJ-import flow from the standard-3MF (m:colorgroup)
+    // flow. Defaults to Obj so existing call sites keep their behavior.
+    enum class FormatType {
+        Obj,
+        Standard3mf
+    };
+    FormatType input_type{FormatType::Obj};
 };
 typedef std::function<void(ObjDialogInOut &in_out)> ObjImportColorFn;
 extern bool load_obj(const char *path, TriangleMesh *mesh, ObjInfo &vertex_colors, std::string &message);
