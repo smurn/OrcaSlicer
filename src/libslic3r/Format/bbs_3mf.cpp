@@ -290,6 +290,9 @@ static constexpr const char* RELATIONSHIP_TAG = "Relationship";
 static constexpr const char* PID_ATTR = "pid";
 // 3MF Materials Extension (m:colorgroup / m:color) attributes:
 static constexpr const char* PINDEX_ATTR = "pindex";
+static constexpr const char* P1_ATTR = "p1";
+static constexpr const char* P2_ATTR = "p2";
+static constexpr const char* P3_ATTR = "p3";
 static constexpr const char* PUUID_ATTR = "p:UUID";
 static constexpr const char* PUUID_LOWER_ATTR = "p:uuid";
 static constexpr const char* PPATH_ATTR = "p:path";
@@ -3713,15 +3716,30 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         return true;
     }
 
+    // Fill negative entries in a per-vertex color-index array with the first
+    // non-negative entry, so triangles with partial p1/p2/p3 attributes
+    // resolve to a single defined color rather than a missing one. Ported
+    // from BambuStudio's modify_import_color.
+    void modify_import_color(int* color_arr, int size)
+    {
+        int first_bigger_than_0 = -1;
+        for (int i = 0; i < size; i++) {
+            if (color_arr[i] >= 0) {
+                first_bigger_than_0 = color_arr[i];
+                break;
+            }
+        }
+        if (first_bigger_than_0 >= 0) {
+            for (int i = 0; i < size; i++) {
+                if (color_arr[i] < 0) {
+                    color_arr[i] = first_bigger_than_0;
+                }
+            }
+        }
+    }
+
     bool _BBS_3MF_Importer::_handle_start_triangle(const char** attributes, unsigned int num_attributes)
     {
-        // we are ignoring the following attributes:
-        // p1
-        // p2
-        // p3
-        // pid
-        // see specifications
-
         // appends the triangle's vertices indices
         // missing values are set equal to ZERO
         if (m_curr_object) {
@@ -3736,6 +3754,35 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             m_curr_object->geometry.fuzzy_skin.push_back(bbs_get_attribute_value_string(attributes, num_attributes, CUSTOM_FUZZY_SKIN_ATTR));
             // BBS
             m_curr_object->geometry.face_properties.push_back(bbs_get_attribute_value_string(attributes, num_attributes, FACE_PROPERTY_ATTR));
+
+            // 3MF Materials Extension (m:colorgroup / m:color): record the
+            // per-vertex color indices declared by p1/p2/p3 (or inherited from
+            // the object's default pindex). BBS-saved files use paint_color
+            // bitmasks instead, so skip this branch for them.
+            if (!m_is_bbl_3mf) {
+                TriangleColor color_info;
+                if (bbs_has_attribute_value_int(attributes, num_attributes, PID_ATTR)) {
+                    color_info.pid = bbs_get_attribute_value_int(attributes, num_attributes, PID_ATTR);
+                } else {
+                    color_info.pid = m_curr_object->pid;
+                }
+                if (color_info.pid >= 0) {
+                    const char* color_attrs[3] = { P1_ATTR, P2_ATTR, P3_ATTR };
+                    for (int idx = 0; idx < 3; ++idx) {
+                        if (bbs_has_attribute_value_int(attributes, num_attributes, color_attrs[idx])) {
+                            color_info.indices[idx] = bbs_get_attribute_value_int(attributes, num_attributes, color_attrs[idx]);
+                        } else if (m_curr_object->pindex >= 0) {
+                            if (idx == 0) {
+                                color_info.indices[idx] = m_curr_object->pindex;
+                            } else {
+                                color_info.indices[idx] = color_info.indices[0];
+                            }
+                        }
+                    }
+                    modify_import_color(color_info.indices, 3);
+                    m_curr_object->geometry.triangle_colors.push_back(color_info);
+                }
+            }
         }
         return true;
     }
@@ -5402,13 +5449,6 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
 
     bool _BBS_3MF_Importer::ObjectImporter::_handle_object_start_triangle(const char** attributes, unsigned int num_attributes)
     {
-        // we are ignoring the following attributes:
-        // p1
-        // p2
-        // p3
-        // pid
-        // see specifications
-
         // appends the triangle's vertices indices
         // missing values are set equal to ZERO
         if (current_object) {
@@ -5423,6 +5463,33 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
             current_object->geometry.fuzzy_skin.push_back(bbs_get_attribute_value_string(attributes, num_attributes, CUSTOM_FUZZY_SKIN_ATTR));
             // BBS
             current_object->geometry.face_properties.push_back(bbs_get_attribute_value_string(attributes, num_attributes, FACE_PROPERTY_ATTR));
+
+            // 3MF Materials Extension: record per-vertex color indices for
+            // non-BBS files (mirrors the main importer's _handle_start_triangle).
+            if (!is_bbl_3mf) {
+                TriangleColor color_info;
+                if (bbs_has_attribute_value_int(attributes, num_attributes, PID_ATTR)) {
+                    color_info.pid = bbs_get_attribute_value_int(attributes, num_attributes, PID_ATTR);
+                } else {
+                    color_info.pid = current_object->pid;
+                }
+                if (color_info.pid >= 0) {
+                    const char* color_attrs[3] = { P1_ATTR, P2_ATTR, P3_ATTR };
+                    for (int idx = 0; idx < 3; ++idx) {
+                        if (bbs_has_attribute_value_int(attributes, num_attributes, color_attrs[idx])) {
+                            color_info.indices[idx] = bbs_get_attribute_value_int(attributes, num_attributes, color_attrs[idx]);
+                        } else if (current_object->pindex >= 0) {
+                            if (idx == 0) {
+                                color_info.indices[idx] = current_object->pindex;
+                            } else {
+                                color_info.indices[idx] = color_info.indices[0];
+                            }
+                        }
+                    }
+                    modify_import_color(color_info.indices, 3);
+                    current_object->geometry.triangle_colors.push_back(color_info);
+                }
+            }
         }
         return true;
     }
