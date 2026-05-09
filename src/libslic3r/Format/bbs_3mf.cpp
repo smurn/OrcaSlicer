@@ -2017,24 +2017,27 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
         }
 
         BOOST_LOG_TRIVIAL(info) << __FUNCTION__ << ":" << __LINE__ << boost::format(", process group colors, size %1%\n")%m_group_id_to_color.size();
-        std::map<int, int> color_group_id_to_extruder_id_map;
+        // (group_id, color_index) -> extruder id. Two distinct indices in the
+        // same colorgroup whose RGBA values match collapse to one extruder via
+        // color_to_extruder_id_map.
+        using ColorKey = std::pair<int, int>;
+        std::map<ColorKey, int> color_group_index_to_extruder_id_map;
         std::map<std::string, int> color_to_extruder_id_map;
         int extruder_id = 0;
-        for (auto group_iter = m_group_id_to_color.begin(); group_iter != m_group_id_to_color.end(); ++group_iter) {
-            if (group_iter->second.empty())
-                continue;
-            // Preserve the pre-multi-color behavior: each group resolves to a
-            // single representative color (the last <m:color> child in document
-            // order). Per-(pid, pindex) extruder assignment lands in a later
-            // commit.
-            const std::string& representative = group_iter->second.back();
-            auto color_iter = color_to_extruder_id_map.find(representative);
-            if (color_iter == color_to_extruder_id_map.end()) {
-                ++extruder_id;
-                color_to_extruder_id_map[representative] = extruder_id;
-                color_group_id_to_extruder_id_map[group_iter->first] = extruder_id;
-            } else {
-                color_group_id_to_extruder_id_map[group_iter->first] = color_iter->second;
+        for (const auto& group_pair : m_group_id_to_color) {
+            const int group_id = group_pair.first;
+            const auto& colors = group_pair.second;
+            for (size_t color_index = 0; color_index < colors.size(); ++color_index) {
+                const std::string& color_string = colors[color_index];
+                auto color_iter = color_to_extruder_id_map.find(color_string);
+                int mapped_extruder = 0;
+                if (color_iter == color_to_extruder_id_map.end()) {
+                    mapped_extruder = ++extruder_id;
+                    color_to_extruder_id_map[color_string] = mapped_extruder;
+                } else {
+                    mapped_extruder = color_iter->second;
+                }
+                color_group_index_to_extruder_id_map[ColorKey(group_id, static_cast<int>(color_index))] = mapped_extruder;
             }
         }
 
@@ -2136,10 +2139,23 @@ void PlateData::parse_filament_info(GCodeProcessorResult *result)
                     else
                         model_object->name = "Object_"+std::to_string(object.second+1);
 
-                    // get color
-                    auto extruder_itor = color_group_id_to_extruder_id_map.find(current_object->second.pid);
-                    if (extruder_itor != color_group_id_to_extruder_id_map.end()) {
-                        model_object->config.set_key_value("extruder", new ConfigOptionInt(extruder_itor->second));
+                    // get color: resolve (pid, pindex) -> extruder. pindex
+                    // defaults to 0 when missing or out of range, so an object
+                    // declaring only `pid` still picks up the first color in
+                    // the group.
+                    const int object_pid = current_object->second.pid;
+                    if (object_pid >= 0) {
+                        int object_pindex = current_object->second.pindex;
+                        auto group_iter = m_group_id_to_color.find(object_pid);
+                        if (group_iter != m_group_id_to_color.end() && !group_iter->second.empty()) {
+                            if (object_pindex < 0 || object_pindex >= (int)group_iter->second.size())
+                                object_pindex = 0;
+                            ColorKey key(object_pid, object_pindex);
+                            auto extruder_itor = color_group_index_to_extruder_id_map.find(key);
+                            if (extruder_itor != color_group_index_to_extruder_id_map.end()) {
+                                model_object->config.set_key_value("extruder", new ConfigOptionInt(extruder_itor->second));
+                            }
+                        }
                     }
                 }
 
